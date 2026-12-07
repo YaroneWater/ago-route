@@ -18,11 +18,12 @@
     @keyframes spin { to { transform: rotate(360deg); } }
     .hint { max-width: 440px; font-size: 13px; color: #555; line-height: 1.4; display: none; }
     .links { display: none; margin-top: 8px; gap: 10px; flex-wrap: wrap; justify-content: center; }
-    a.btn {
+    a.btn, button.reset {
       padding: 8px 14px; background: #0079c1; color: #fff;
-      text-decoration: none; border-radius: 4px; font-size: 14px;
+      text-decoration: none; border-radius: 4px; font-size: 14px; border: none; cursor: pointer;
     }
     a.btn.secondary { background: #555; }
+    button.reset { background: transparent; color: #666; text-decoration: underline; font-size: 12px; }
   </style>
 </head>
 <body>
@@ -35,23 +36,47 @@
     <a class="btn" id="internalBtn" href="#" target="_top">Internal Dashboard</a>
     <a class="btn secondary" id="externalBtn" href="#" target="_top">External App</a>
   </div>
+  <button class="reset" id="resetBtn" style="display:none;" type="button">Reset saved choice</button>
 
   <script>
     const EXTERNAL_URL = "https://main.dljuy9edjafyg.amplifyapp.com/";
     const INTERNAL_URL = "https://gisweb.water.gov.il/portal/apps/dashboards/2e71a162ce664e448d9ae3e8559b4760";
     const INTERNAL_CHECK_URL = "https://gisweb.water.gov.il/portal/sharing/rest/info?f=json";
+    const STORAGE_KEY = "ago_route_target";
     const TIMEOUT_MS = 4000;
 
     let routed = false;
 
-    document.getElementById("internalBtn").href = INTERNAL_URL;
-    document.getElementById("externalBtn").href = EXTERNAL_URL;
+    const internalBtn = document.getElementById("internalBtn");
+    const externalBtn = document.getElementById("externalBtn");
+    const resetBtn = document.getElementById("resetBtn");
 
-    function go(url) {
+    internalBtn.href = INTERNAL_URL;
+    externalBtn.href = EXTERNAL_URL;
+
+    function go(url, saveChoiceKey) {
       if (routed) return;
       routed = true;
+      if (saveChoiceKey) {
+        try { localStorage.setItem(STORAGE_KEY, saveChoiceKey); } catch (_) {}
+      }
       window.location.replace(url);
     }
+
+    internalBtn.addEventListener("click", (e) => {
+      e.preventDefault();
+      go(INTERNAL_URL, "internal");
+    });
+
+    externalBtn.addEventListener("click", (e) => {
+      e.preventDefault();
+      go(EXTERNAL_URL, "external");
+    });
+
+    resetBtn.addEventListener("click", () => {
+      try { localStorage.removeItem(STORAGE_KEY); } catch (_) {}
+      window.location.reload();
+    });
 
     function showChoices(text) {
       if (routed) return;
@@ -59,9 +84,22 @@
       document.getElementById("msg").textContent = text;
       document.getElementById("hint").style.display = "block";
       document.getElementById("links").style.display = "flex";
+      resetBtn.style.display = "inline-block";
     }
 
     async function route() {
+      let saved = null;
+      try { saved = localStorage.getItem(STORAGE_KEY); } catch (_) {}
+
+      if (saved === "internal") {
+        go(INTERNAL_URL, null);
+        return;
+      }
+      if (saved === "external") {
+        go(EXTERNAL_URL, null);
+        return;
+      }
+
       const controller = new AbortController();
       const timer = setTimeout(() => {
         controller.abort();
@@ -75,10 +113,9 @@
           signal: controller.signal
         });
         clearTimeout(timer);
-        go(INTERNAL_URL);
+        go(INTERNAL_URL, "internal");
       } catch (e) {
         clearTimeout(timer);
-        // If local network prompt was blocked/denied or timed out, show choices instead of hitting 403
         showChoices("Local network check did not complete automatically:");
       }
     }
