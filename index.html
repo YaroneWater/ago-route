@@ -26,7 +26,7 @@
 </head>
 <body>
   <div class="spinner" id="spin"></div>
-  <div id="msg">Connecting to dashboard...</div>
+  <div id="msg">Detecting network...</div>
   <div id="fallback">
     If the internal dashboard does not display inside this frame:<br>
     <a class="btn" id="openTab" href="#" target="_blank" rel="noopener">Open Dashboard in New Tab</a>
@@ -35,8 +35,15 @@
   <script>
     const EXTERNAL_URL = "https://main.dljuy9edjafyg.amplifyapp.com/";
     const INTERNAL_URL = "https://gisweb.water.gov.il/portal/apps/dashboards/2e71a162ce664e448d9ae3e8559b4760";
-    const TIMEOUT_MS = 2500;
 
+    // IMPORTANT: EXTERNAL_PROBE_IMG must be a real image file hosted on your Amplify app!
+    // Common defaults: /favicon.ico (most apps), /logo192.png (Create React App), /vite.svg (Vite)
+    const EXTERNAL_PROBE_IMG = "https://main.dljuy9edjafyg.amplifyapp.com/favicon.ico";
+
+    // ArcGIS Enterprise Portal always hosts a valid favicon here:
+    const INTERNAL_PROBE_IMG = "https://gisweb.water.gov.il/portal/favicon.ico";
+
+    const TIMEOUT_MS = 3000;
     let routed = false;
 
     function routeTo(targetUrl, isInternal) {
@@ -44,7 +51,6 @@
       routed = true;
 
       if (isInternal) {
-        // Fallback button if internal IIS/Portal web adaptor enforces X-Frame-Options: SAMEORIGIN
         document.getElementById("openTab").href = targetUrl;
         setTimeout(() => {
           document.getElementById("spin").style.display = "none";
@@ -55,27 +61,46 @@
       window.location.replace(targetUrl);
     }
 
-    async function checkExternalReachability() {
-      const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), TIMEOUT_MS);
+    function detectNetwork() {
+      const ts = "?t=" + Date.now();
 
-      try {
-        await fetch(EXTERNAL_URL + "?t=" + Date.now(), {
-          mode: "no-cors",
-          cache: "no-store",
-          signal: controller.signal
-        });
-        clearTimeout(timeoutId);
-        // External Amplify URL is reachable -> Outside water.gov.il firewall
-        routeTo(EXTERNAL_URL, false);
-      } catch (err) {
-        clearTimeout(timeoutId);
-        // External Amplify URL blocked/timed out -> Inside water.gov.il network
+      // 1. Try internal ArcGIS Portal icon directly (if browser allows it, instant internal win)
+      const intImg = new Image();
+      intImg.onload = () => {
+        if (intImg.naturalWidth > 0) {
+          routeTo(INTERNAL_URL, true);
+        }
+      };
+      intImg.src = INTERNAL_PROBE_IMG + ts;
+
+      // 2. Test External Amplify real image pixels
+      // A firewall HTML block page is NOT a valid image -> triggers onerror -> routes to INTERNAL_URL!
+      const extImg = new Image();
+      const timer = setTimeout(() => {
+        extImg.src = "";
         routeTo(INTERNAL_URL, true);
-      }
+      }, TIMEOUT_MS);
+
+      extImg.onload = () => {
+        clearTimeout(timer);
+        // Extra guard: verify real image dimensions decoded (not a 0x0 tracking pixel)
+        if (extImg.naturalWidth > 0) {
+          routeTo(EXTERNAL_URL, false);
+        } else {
+          routeTo(INTERNAL_URL, true);
+        }
+      };
+
+      extImg.onerror = () => {
+        clearTimeout(timer);
+        // Firewall blocked Amplify or returned an HTML block page instead of image bytes!
+        routeTo(INTERNAL_URL, true);
+      };
+
+      extImg.src = EXTERNAL_PROBE_IMG + ts;
     }
 
-    checkExternalReachability();
+    detectNetwork();
   </script>
 </body>
 </html>
